@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mermaidr — Live Mermaid Diagram Editor</title>
+  <meta name="description" content="Edit and preview Mermaid diagrams live in your browser. Shareable links, pan & zoom, mobile-friendly. No signup required.">
+  <meta name="keywords" content="mermaid, diagram, flowchart, editor, viewer, live preview, shareable">
+  <meta name="author" content="Dudesoft">
+  <link rel="canonical" href="https://mermaidr.dudesoft.app">
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Mermaidr — Live Mermaid Diagram Editor">
+  <meta property="og:description" content="Edit and preview Mermaid diagrams live in your browser. Shareable links, pan & zoom, mobile-friendly.">
+  <meta property="og:url" content="https://mermaidr.dudesoft.app">
+  <meta property="og:site_name" content="Mermaidr">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Mermaidr — Live Mermaid Diagram Editor">
+  <meta name="twitter:description" content="Edit and preview Mermaid diagrams live in your browser. Shareable links, pan & zoom, mobile-friendly.">
+
+  <!-- Theme -->
+  <meta name="theme-color" content="#1a1a2e">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #1a1a2e;
+      --surface: #16213e;
+      --border: #0f3460;
+      --text: #e0e0e0;
+      --text-muted: #8a8a9a;
+      --accent: #e94560;
+      --font-mono: 'Geist Mono', 'SF Mono', 'Fira Code', monospace;
+      --font-sans: 'Geist Sans', -apple-system, sans-serif;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 20px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    header h1 { font-size: 16px; font-weight: 600; letter-spacing: -0.3px; }
+    header .actions { display: flex; gap: 8px; }
+
+    button {
+      font-family: var(--font-sans);
+      font-size: 13px;
+      padding: 6px 14px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    button:hover {
+      background: var(--border);
+      border-color: var(--text-muted);
+    }
+
+    /* --- Mobile tabs --- */
+    .mobile-tabs {
+      display: none;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .label-style {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--text-muted);
+    }
+
+    .mobile-tabs button {
+      flex: 1;
+      border: none;
+      border-radius: 0;
+      padding: 10px;
+      font-size: 13px;
+      background: var(--surface);
+    }
+
+    .mobile-tabs button.active {
+      color: var(--text);
+      box-shadow: inset 0 -2px 0 var(--accent);
+    }
+
+    /* --- Desktop layout --- */
+    .container {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    .pane {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .pane-header {
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      cursor: pointer;
+    }
+
+    .divider {
+      width: 4px;
+      background: var(--border);
+      cursor: col-resize;
+      flex-shrink: 0;
+      transition: background 0.15s;
+    }
+
+    .divider:hover, .divider.dragging { background: var(--accent); }
+
+    #collapsed-source {
+      display: none;
+      flex-shrink: 0;
+      width: 32px;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      cursor: pointer;
+      writing-mode: vertical-lr;
+      align-items: center;
+      justify-content: center;
+      transition: color 0.15s, background 0.15s;
+    }
+
+    #collapsed-source:hover {
+      color: var(--text);
+      background: var(--border);
+    }
+
+    .container.source-collapsed #left-pane,
+    .container.source-collapsed .divider {
+      display: none;
+    }
+
+    .container.source-collapsed #collapsed-source {
+      display: flex;
+    }
+
+    #editor {
+      flex: 1;
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: none;
+      resize: none;
+      padding: 16px;
+      font-family: var(--font-mono);
+      font-size: 14px;
+      line-height: 1.6;
+      tab-size: 2;
+      outline: none;
+    }
+
+    #preview {
+      flex: 1;
+      overflow: hidden;
+      position: relative;
+      background: #ffffff;
+      cursor: grab;
+    }
+
+    #preview.panning { cursor: grabbing; }
+
+    #preview-canvas {
+      transform-origin: 0 0;
+      position: absolute;
+      top: 0;
+      left: 0;
+    }
+
+    /* --- Zoom controls overlay --- */
+    .zoom-controls {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      display: flex;
+      gap: 4px;
+      z-index: 10;
+    }
+
+    .zoom-controls button,
+    .zoom-controls .zoom-label {
+      height: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      opacity: 0.85;
+    }
+
+    .zoom-controls button {
+      width: 32px;
+      padding: 0;
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text);
+      transition: opacity 0.15s, background 0.15s;
+    }
+
+    .zoom-controls button:hover { opacity: 1; background: var(--border); }
+
+    .zoom-controls .zoom-label {
+      padding: 0 8px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+
+    .zoom-controls .zoom-input {
+      width: 52px;
+      height: 32px;
+      padding: 0 4px;
+      font-family: var(--font-sans);
+      font-size: 11px;
+      font-weight: 600;
+      text-align: center;
+      color: var(--text);
+      background: var(--bg);
+      border: 1px solid var(--accent);
+      border-radius: 6px;
+      outline: none;
+      -moz-appearance: textfield;
+    }
+
+    .zoom-controls .zoom-input::-webkit-inner-spin-button,
+    .zoom-controls .zoom-input::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+
+    .error {
+      color: var(--accent);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      white-space: pre-wrap;
+      max-width: 500px;
+    }
+
+    .status {
+      font-size: 12px;
+      color: var(--text-muted);
+      padding: 6px 16px;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    /* --- Toast --- */
+    .toast {
+      position: fixed;
+      bottom: 48px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 16px;
+      font-size: 13px;
+      opacity: 0;
+      transition: opacity 0.2s, transform 0.2s;
+      z-index: 100;
+      pointer-events: none;
+    }
+
+    .toast.visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* --- Mobile responsive --- */
+    @media (max-width: 768px) {
+      .mobile-tabs { display: flex; }
+      .container { flex-direction: column; }
+      .divider, #collapsed-source { display: none !important; }
+
+      .pane { display: none; }
+      .pane.mobile-active { display: flex; flex: 1; }
+
+      .pane-header { display: none; }
+
+      .container.source-collapsed #left-pane { display: none; }
+      .container.source-collapsed .divider { display: none; }
+
+      header .actions { flex-wrap: wrap; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Mermaidr</h1>
+    <div class="actions">
+      <button id="btn-clear">Clear</button>
+      <button id="btn-copy-svg">Copy SVG</button>
+      <button id="btn-share">Share</button>
+    </div>
+  </header>
+
+  <div class="mobile-tabs">
+    <button id="tab-source" class="label-style active">Source</button>
+    <button id="tab-preview" class="label-style">Preview</button>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <div class="container">
+    <div class="pane mobile-active" id="left-pane">
+      <div class="pane-header label-style">Source</div>
+      <textarea id="editor" spellcheck="false">flowchart TD
+    A[Start] --> B{Decision?}
+    B -->|Yes| C[Do something]
+    B -->|No| D[Do something else]
+    C --> E[End]
+    D --> E</textarea>
+    </div>
+    <div class="divider" id="divider"></div>
+    <div id="collapsed-source" class="label-style">Source</div>
+    <div class="pane" id="right-pane">
+      <div class="pane-header label-style">Preview</div>
+      <div id="preview">
+        <noscript>
+          <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:32px">
+            <p style="max-width:420px;text-align:center;line-height:1.6;color:#333;font-size:14px">
+              Yes, websites should generally work without JavaScript.
+              But rendering Mermaid diagrams in the browser can't be done with HTML alone
+              without involving a server -- and this app has no server on purpose.
+              Everything runs client-side for your privacy. Please enable JavaScript to use Mermaidr.
+            </p>
+          </div>
+        </noscript>
+        <div id="preview-canvas"></div>
+        <div class="zoom-controls">
+          <button id="btn-zoom-in" title="Zoom in">+</button>
+          <span class="zoom-label" id="zoom-label">100%</span>
+          <button id="btn-zoom-out" title="Zoom out">&minus;</button>
+          <button id="btn-reset-zoom" title="Reset zoom">&#8634;</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="status">
+    <span id="status-text">Ready</span>
+    <span id="status-lines"></span>
+  </div>
+
+  <script src="mermaid.min.js"></script>
+  <script type="module">
+
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: 'default',
+      flowchart: { useMaxWidth: true, htmlLabels: true, curve: 'basis' }
+    });
+
+    const editor = document.getElementById('editor');
+    const preview = document.getElementById('preview');
+    const canvas = document.getElementById('preview-canvas');
+    const statusText = document.getElementById('status-text');
+    const statusLines = document.getElementById('status-lines');
+    const zoomLabel = document.getElementById('zoom-label');
+    const leftPane = document.getElementById('left-pane');
+    const rightPane = document.getElementById('right-pane');
+    const toast = document.getElementById('toast');
+
+    let toastTimer;
+    function showToast(message, duration = 2000) {
+      clearTimeout(toastTimer);
+      toast.textContent = message;
+      toast.classList.add('visible');
+      toastTimer = setTimeout(() => toast.classList.remove('visible'), duration);
+    }
+
+    async function copyToClipboard(text, successMsg = 'Copied!') {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(successMsg);
+      } catch {
+        showToast('Copy failed');
+      }
+    }
+
+    let renderTimeout;
+    let zoom = 1, panX = 0, panY = 0, animationId = null;
+
+    const clampZoom = (z) => Math.max(0.1, Math.min(10, z));
+
+    function applyTransform() {
+      canvas.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
+      zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+    }
+
+    function cancelAnimation() {
+      if (animationId) { cancelAnimationFrame(animationId); animationId = null; }
+    }
+
+    function animateTo(targetZoom, targetPanX, targetPanY, duration = 200) {
+      cancelAnimation();
+      const startZoom = zoom, startPanX = panX, startPanY = panY;
+      const startTime = performance.now();
+
+      function step(now) {
+        const t = Math.min(1, (now - startTime) / duration);
+        const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+        zoom = startZoom + (targetZoom - startZoom) * ease;
+        panX = startPanX + (targetPanX - startPanX) * ease;
+        panY = startPanY + (targetPanY - startPanY) * ease;
+        applyTransform();
+        animationId = t < 1 ? requestAnimationFrame(step) : null;
+      }
+
+      animationId = requestAnimationFrame(step);
+    }
+
+    // Zoom toward a point, recomputing pan to keep that point stable
+    function zoomToward(targetZoom, anchorX, anchorY, duration) {
+      const ratio = targetZoom / zoom;
+      const targetPanX = anchorX - (anchorX - panX) * ratio;
+      const targetPanY = anchorY - (anchorY - panY) * ratio;
+      if (duration) {
+        animateTo(targetZoom, targetPanX, targetPanY, duration);
+      } else {
+        zoom = targetZoom;
+        panX = targetPanX;
+        panY = targetPanY;
+        applyTransform();
+      }
+    }
+
+    function previewCenter() {
+      const r = preview.getBoundingClientRect();
+      return { x: r.width / 2, y: r.height / 2 };
+    }
+
+    function centerContent(animate = false) {
+      let targetPanX = 0, targetPanY = 0;
+      const svgEl = canvas.querySelector('svg');
+      if (svgEl) {
+        const pr = preview.getBoundingClientRect();
+        const prev = canvas.style.transform;
+        canvas.style.transform = 'scale(1)';
+        const { width: sw, height: sh } = svgEl.getBoundingClientRect();
+        canvas.style.transform = prev;
+        targetPanX = Math.max(0, (pr.width - sw) / 2);
+        targetPanY = Math.max(0, (pr.height - sh) / 2);
+      }
+      if (animate) {
+        animateTo(1, targetPanX, targetPanY, 250);
+      } else {
+        zoom = 1; panX = targetPanX; panY = targetPanY;
+        applyTransform();
+      }
+    }
+
+    function zoomBy(factor) {
+      const { x, y } = previewCenter();
+      zoomToward(clampZoom(zoom * factor), x, y, 150);
+    }
+
+    async function render() {
+      const code = editor.value.trim();
+      if (!code) {
+        canvas.replaceChildren(Object.assign(document.createElement('span'), { className: 'error', textContent: 'Enter some Mermaid syntax.' }));
+        statusText.textContent = 'Empty';
+        return;
+      }
+      try {
+        const { svg } = await mermaid.render('mermaid-output', code);
+        const tmp = document.createElement('div');
+        tmp.innerHTML = svg;
+        if (tmp.firstElementChild) {
+          canvas.replaceChildren(tmp.firstElementChild);
+          requestAnimationFrame(centerContent);
+        }
+        statusText.textContent = 'Rendered';
+      } catch (err) {
+        canvas.replaceChildren(Object.assign(document.createElement('span'), { className: 'error', textContent: err.message || 'Syntax error' }));
+        statusText.textContent = 'Error';
+        document.getElementById('dmermaid-output')?.remove();
+      }
+    }
+
+    // Mouse wheel zoom (immediate for smooth continuous scroll)
+    preview.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      cancelAnimation();
+      const r = preview.getBoundingClientRect();
+      zoomToward(clampZoom(zoom * (e.deltaY > 0 ? 0.9 : 1.1)), e.clientX - r.left, e.clientY - r.top);
+    }, { passive: false });
+
+    // Mouse drag pan
+    let isPanning = false, panStartX, panStartY;
+
+    preview.addEventListener('mousedown', (e) => {
+      if (e.target.closest('.zoom-controls') || e.button !== 0) return;
+      cancelAnimation();
+      isPanning = true;
+      panStartX = e.clientX - panX;
+      panStartY = e.clientY - panY;
+      preview.classList.add('panning');
+    });
+
+    document.addEventListener('mousemove', (e) => {
+      if (!isPanning) return;
+      panX = e.clientX - panStartX;
+      panY = e.clientY - panStartY;
+      applyTransform();
+    });
+
+    document.addEventListener('mouseup', () => {
+      if (isPanning) { isPanning = false; preview.classList.remove('panning'); }
+    });
+
+    // Touch pan/pinch zoom
+    let lastTouches = null;
+
+    preview.addEventListener('touchstart', (e) => {
+      if (!e.target.closest('.zoom-controls')) lastTouches = [...e.touches];
+    }, { passive: true });
+
+    preview.addEventListener('touchmove', (e) => {
+      if (!lastTouches) return;
+      e.preventDefault();
+      const touches = [...e.touches];
+
+      if (touches.length === 1 && lastTouches.length === 1) {
+        panX += touches[0].clientX - lastTouches[0].clientX;
+        panY += touches[0].clientY - lastTouches[0].clientY;
+        applyTransform();
+      } else if (touches.length === 2 && lastTouches.length === 2) {
+        const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+        const r = preview.getBoundingClientRect();
+        const cx = (touches[0].clientX + touches[1].clientX) / 2 - r.left;
+        const cy = (touches[0].clientY + touches[1].clientY) / 2 - r.top;
+        zoomToward(clampZoom(zoom * (dist(touches) / dist(lastTouches))), cx, cy);
+      }
+
+      lastTouches = touches;
+    }, { passive: false });
+
+    preview.addEventListener('touchend', () => { lastTouches = null; });
+
+    // Editable zoom label
+    zoomLabel.addEventListener('click', () => {
+      const input = Object.assign(document.createElement('input'), {
+        type: 'number', className: 'zoom-input', min: 10, max: 1000, value: Math.round(zoom * 100)
+      });
+      zoomLabel.replaceWith(input);
+      input.focus();
+      input.select();
+
+      function commit() {
+        const val = parseInt(input.value, 10);
+        input.replaceWith(zoomLabel);
+        if (val >= 10 && val <= 1000) {
+          const { x, y } = previewCenter();
+          zoomToward(val / 100, x, y, 200);
+        }
+      }
+
+      input.addEventListener('blur', commit);
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); input.blur(); }
+        if (e.key === 'Escape') { input.replaceWith(zoomLabel); }
+      });
+    });
+
+    function updateLineCount() {
+      const lines = editor.value.split('\n').length;
+      statusLines.textContent = `${lines} line${lines !== 1 ? 's' : ''}`;
+    }
+
+    editor.addEventListener('input', () => {
+      updateLineCount();
+      clearTimeout(renderTimeout);
+      renderTimeout = setTimeout(render, 300);
+    });
+
+    editor.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const start = editor.selectionStart;
+        const end = editor.selectionEnd;
+        editor.value = editor.value.substring(0, start) + '  ' + editor.value.substring(end);
+        editor.selectionStart = editor.selectionEnd = start + 2;
+        editor.dispatchEvent(new Event('input'));
+      }
+    });
+
+    // Resizable panes (desktop)
+    const divider = document.getElementById('divider');
+    let isDragging = false;
+
+    divider.addEventListener('mousedown', () => {
+      isDragging = true;
+      divider.classList.add('dragging');
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+    });
+
+    document.addEventListener('mousemove', (e) => {
+      if (!isDragging) return;
+      const container = document.querySelector('.container');
+      const rect = container.getBoundingClientRect();
+      const ratio = (e.clientX - rect.left) / rect.width;
+      const clamped = Math.max(0.2, Math.min(0.8, ratio));
+      leftPane.style.flex = `${clamped}`;
+      rightPane.style.flex = `${1 - clamped}`;
+    });
+
+    document.addEventListener('mouseup', () => {
+      if (isDragging) {
+        isDragging = false;
+        divider.classList.remove('dragging');
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+      }
+    });
+
+    // Collapse/expand source (desktop)
+    function toggleSource() {
+      const container = document.querySelector('.container');
+      const isCollapsed = container.classList.toggle('source-collapsed');
+      if (!isCollapsed) {
+        leftPane.style.flex = '0.2';
+        rightPane.style.flex = '0.8';
+      }
+    }
+
+    document.querySelector('#left-pane .pane-header').addEventListener('click', toggleSource);
+    document.getElementById('collapsed-source').addEventListener('click', toggleSource);
+
+    // Mobile tabs
+    const tabSource = document.getElementById('tab-source');
+    const tabPreview = document.getElementById('tab-preview');
+
+    function switchTab(tab) {
+      if (tab === 'source') {
+        leftPane.classList.add('mobile-active');
+        rightPane.classList.remove('mobile-active');
+        tabSource.classList.add('active');
+        tabPreview.classList.remove('active');
+      } else {
+        rightPane.classList.add('mobile-active');
+        leftPane.classList.remove('mobile-active');
+        tabPreview.classList.add('active');
+        tabSource.classList.remove('active');
+        requestAnimationFrame(centerContent);
+      }
+    }
+
+    tabSource.addEventListener('click', () => switchTab('source'));
+    tabPreview.addEventListener('click', () => switchTab('preview'));
+
+    // Buttons
+    document.getElementById('btn-clear').addEventListener('click', () => {
+      editor.value = '';
+      editor.dispatchEvent(new Event('input'));
+      editor.focus();
+    });
+
+    document.getElementById('btn-copy-svg').addEventListener('click', () => {
+      const svg = canvas.querySelector('svg');
+      if (!svg) return;
+      copyToClipboard(svg.outerHTML, 'SVG copied to clipboard');
+    });
+
+    // Zoom buttons
+    document.getElementById('btn-zoom-in').addEventListener('click', () => zoomBy(1.25));
+    document.getElementById('btn-zoom-out').addEventListener('click', () => zoomBy(0.8));
+    document.getElementById('btn-reset-zoom').addEventListener('click', () => centerContent(true));
+
+    // Compression via native Compression Streams API (deflate-raw)
+    async function pipeStream(readable) {
+      const reader = readable.getReader();
+      const chunks = [];
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+      }
+      const result = new Uint8Array(chunks.reduce((a, c) => a + c.length, 0));
+      let offset = 0;
+      for (const c of chunks) { result.set(c, offset); offset += c.length; }
+      return result;
+    }
+
+    async function deflate(input, StreamClass) {
+      const stream = new StreamClass('deflate-raw');
+      const writer = stream.writable.getWriter();
+      writer.write(input);
+      writer.close();
+      return pipeStream(stream.readable);
+    }
+
+    const compress = (text) => deflate(new TextEncoder().encode(text), CompressionStream);
+    const decompress = async (bytes) => new TextDecoder().decode(await deflate(bytes, DecompressionStream));
+
+    const toUrlBase64 = (bytes) =>
+      btoa(Array.from(bytes, b => String.fromCharCode(b)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+    const fromUrlBase64 = (str) => {
+      const bin = atob(str.replace(/-/g, '+').replace(/_/g, '/') + '=='.slice(0, (4 - str.length % 4) % 4));
+      return Uint8Array.from(bin, (_, i) => bin.charCodeAt(i));
+    };
+
+    // Apply ?source=N query param (0-100, 0 collapses source pane entirely)
+    function applySourceWidth() {
+      const params = new URLSearchParams(location.search);
+      const sourceParam = params.get('source');
+      if (sourceParam === null) return;
+      const pct = Math.max(0, Math.min(100, parseInt(sourceParam, 10)));
+      if (isNaN(pct)) return;
+      const container = document.querySelector('.container');
+      if (pct === 0) {
+        container.classList.add('source-collapsed');
+        // On mobile, switch to preview tab
+        switchTab('preview');
+      } else {
+        container.classList.remove('source-collapsed');
+        const ratio = pct / 100;
+        leftPane.style.flex = `${ratio}`;
+        rightPane.style.flex = `${1 - ratio}`;
+      }
+    }
+
+    // Load from URL hash — supports both compressed (#z=) and legacy (#code=)
+    let hasSharedCode = false;
+    async function loadFromHash() {
+      const hash = location.hash;
+      try {
+        if (hash.startsWith('#z=')) {
+          const bytes = fromUrlBase64(hash.slice(3));
+          editor.value = await decompress(bytes);
+          hasSharedCode = true;
+        } else if (hash.startsWith('#code=')) {
+          editor.value = decodeURIComponent(escape(atob(hash.slice(6))));
+          hasSharedCode = true;
+        }
+      } catch { /* ignore invalid hash */ }
+    }
+
+    await loadFromHash();
+    applySourceWidth();
+
+    // On mobile with shared code, default to preview tab
+    if (hasSharedCode && window.matchMedia('(max-width: 768px)').matches) {
+      switchTab('preview');
+    }
+
+    window.addEventListener('hashchange', async () => {
+      await loadFromHash();
+      editor.dispatchEvent(new Event('input'));
+    });
+
+    document.getElementById('btn-share').addEventListener('click', async () => {
+      const compressed = await compress(editor.value);
+      const encoded = toUrlBase64(compressed);
+      const fragment = '#z=' + encoded;
+      const params = new URLSearchParams(location.search);
+      const search = params.has('source') ? '?' + params.toString() : '';
+      const url = location.origin + location.pathname + search + fragment;
+      history.replaceState(null, '', search + fragment);
+
+      // Mobile: use Web Share API if available
+      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      if (isMobile && navigator.share) {
+        try {
+          await navigator.share({ title: 'Mermaidr', url });
+          return;
+        } catch (e) {
+          if (e.name === 'AbortError') return; // user cancelled
+        }
+      }
+
+      // Desktop / fallback: copy to clipboard
+      await copyToClipboard(url, 'Share link copied to clipboard');
+    });
+
+    // Initial render
+    updateLineCount();
+    render();
+  </script>
+</body>
+</html>
